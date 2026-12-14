@@ -1,0 +1,6 @@
+{
+  "name": "Chess × UNO",
+  "description": "Permainan strategi catur lokal dua pemain dengan sistem kartu aksi ala UNO.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
