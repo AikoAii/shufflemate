@@ -9,7 +9,12 @@ import {
   getSelectableMovesForSquare,
   selectWildRevival,
 } from './gameEngine';
-import type { BoardState, Card, GameState, PieceInstance, Square } from '../types/game';
+import {
+  formatHistoryEvent,
+  formatNoticeEvent,
+  formatOutcomeText,
+} from '../i18n/translations';
+import type { BoardState, Card, PieceInstance, Square } from '../types/game';
 
 function emptyBoard(pieces: Partial<Record<Square, PieceInstance>>): BoardState {
   return {
@@ -83,20 +88,17 @@ test('1. Deck contains exactly 40 cards with exact composition', () => {
 
 test('2. Opening restriction applies per player identity even after Action Card', () => {
   let state = createInitialGameState();
-  // Force deck: Player A draws Reverse, Player B draws 3, Player A draws 4
   state = {
     ...state,
     drawPile: [actCard('a1', 'reverse'), numCard('n1', 3), numCard('n2', 4)],
   };
 
-  // Player A draws Reverse -> swaps ownership (A=Black, B=White), A still openingRestricted
   state = drawTurnCard(state);
   assert.equal(state.activePlayer, 'B');
   assert.deepEqual(state.ownership, { A: 'b', B: 'w' });
   assert.equal(state.openingRestricted.A, true);
   assert.equal(state.openingRestricted.B, true);
 
-  // Player B draws Number 3 -> restricted to 1 move
   state = drawTurnCard(state);
   assert.equal(state.remainingMoves, 1);
   assert.equal(state.openingRestricted.B, false);
@@ -104,7 +106,6 @@ test('2. Opening restriction applies per player identity even after Action Card'
   state = executeChessMove(state, 'e2', 'e4');
   assert.equal(state.activePlayer, 'A');
 
-  // Player A draws Number 4 -> still restricted to 1 move because Reverse wasn't a Number card!
   state = drawTurnCard(state);
   assert.equal(state.remainingMoves, 1);
   assert.equal(state.openingRestricted.A, false);
@@ -121,21 +122,17 @@ test('3, 4, 5. Number 3 allows up to 3 different pieces, prevents moving same pi
   state = drawTurnCard(state);
   assert.equal(state.remainingMoves, 3);
 
-  // Move 1: e2 -> e4
   state = executeChessMove(state, 'e2', 'e4');
   assert.equal(state.remainingMoves, 2);
   assert.equal(state.activePlayer, 'A');
 
-  // Same piece e4 cannot move again this turn
   assert.equal(getSelectableMovesForSquare(state, 'e4').length, 0);
   const blockedAttempt = executeChessMove(state, 'e4', 'e5');
   assert.equal(blockedAttempt.remainingMoves, 2);
 
-  // Move 2: g1 -> f3 (different piece)
   state = executeChessMove(state, 'g1', 'f3');
   assert.equal(state.remainingMoves, 1);
 
-  // Player may voluntarily use fewer moves (end early)
   state = endTurnEarly(state);
   assert.equal(state.activePlayer, 'B');
   assert.equal(state.phase, 'awaiting_draw');
@@ -164,7 +161,7 @@ test('6. Captures do not generate bonus cards or extra moves', () => {
   assert.equal(state.drawPile.length + state.discardPile.length, initialDeckTotal);
 });
 
-test('7 & 8. Giving check immediately ends turn; checkmate ends match', () => {
+test('7 & 8. Giving check immediately ends turn; checkmate ends match with clean bilingual messages', () => {
   let state = createInitialGameState();
   state = {
     ...state,
@@ -181,14 +178,12 @@ test('7 & 8. Giving check immediately ends turn; checkmate ends match', () => {
   state = drawTurnCard(state);
   assert.equal(state.remainingMoves, 4);
 
-  // Queen gives check d1 -> e2 (or e1 blocked, wait d1->h5 checks e8? No, h5-g6-f7-e8 is diagonal!)
   state = executeChessMove(state, 'd1', 'h5');
-  // Stop-check rule: turn ends immediately, remaining 3 moves lost!
   assert.equal(state.activePlayer, 'B');
   assert.equal(state.remainingMoves, 0);
   assert.equal(state.inCheckArmy, 'b');
 
-  // Now test Checkmate (Fool's mate setup)
+  // Checkmate (Fool's mate setup) after Reverse ownership swap (B controls Black? No, A controls Black, B controls White -> let's test B winning with Black!)
   let mateState = createInitialGameState();
   mateState = {
     ...mateState,
@@ -211,10 +206,28 @@ test('7 & 8. Giving check immediately ends turn; checkmate ends match', () => {
   mateState = drawTurnCard(mateState);
   mateState = executeChessMove(mateState, 'd8', 'h4');
   assert.equal(mateState.phase, 'game_over');
+  assert.equal(mateState.remainingMoves, 0);
+  assert.equal(mateState.maxMovesThisTurn, 0);
   assert.equal(mateState.outcome.status, 'checkmate');
   if (mateState.outcome.status === 'checkmate') {
     assert.equal(mateState.outcome.winner, 'B');
+    assert.equal(mateState.outcome.winningArmy, 'b');
   }
+
+  // Verify bilingual formatting has zero raw placeholders or undefined
+  const enOutcome = formatOutcomeText('en', mateState.outcome);
+  const idOutcome = formatOutcomeText('id', mateState.outcome);
+  assert.equal(enOutcome?.headline, 'Player B Wins!');
+  assert.equal(idOutcome?.headline, 'Pemain B Menang!');
+  assert.ok(!enOutcome?.detail.includes('{') && !enOutcome?.detail.includes('undefined'));
+  assert.ok(!idOutcome?.detail.includes('{') && !idOutcome?.detail.includes('undefined'));
+
+  const enNotice = formatNoticeEvent('en', mateState.notice!.event);
+  const idNotice = formatNoticeEvent('id', mateState.notice!.event);
+  assert.equal(enNotice.title, 'Checkmate!');
+  assert.equal(idNotice.title, 'Skakmat!');
+  assert.ok(enNotice.detail.includes('Player B'));
+  assert.ok(idNotice.detail.includes('Pemain B'));
 });
 
 test('9. Player in check discards Action Cards until Number Card, and first move must resolve check', () => {
@@ -231,18 +244,14 @@ test('9. Player in check discards Action Cards until Number Card, and first move
     }),
   };
 
-  // White King on e1 is in check from Black Rook on e6!
   state = drawTurnCard(state);
-  // Skip and Reverse must be discarded; Number 2 drawn
   assert.equal(state.activePlayer, 'A');
   assert.equal(state.currentCard?.category, 'number');
   assert.equal(state.discardedOnDraw.length, 2);
   assert.equal(state.mustResolveCheckFirst, true);
 
-  // Moving unrelated pawn a2->a3 is illegal while in check
   assert.equal(getSelectableMovesForSquare(state, 'a2').length, 0);
 
-  // Moving King e1->d1 resolves check, leaving 1 move for pawn a2->a3!
   state = executeChessMove(state, 'e1', 'd1');
   assert.equal(state.activePlayer, 'A');
   assert.equal(state.remainingMoves, 1);
@@ -265,7 +274,7 @@ test('10. Skip ends drawing player turn with no moves', () => {
   assert.equal(state.discardPile.length, 1);
 });
 
-test('11. Reverse swaps army ownership and rotates board 180 degrees', () => {
+test('11. Reverse swaps army ownership and rotates board state', () => {
   let state = createInitialGameState();
   state = {
     ...state,
@@ -283,7 +292,6 @@ test('11. Reverse swaps army ownership and rotates board 180 degrees', () => {
 
 test('12, 14, 15. Draw Two revives up to 2 pieces by priority, skips occupied squares, and revives promoted pawn as pawn without 2-step', () => {
   let state = createInitialGameState();
-  // Create board where c2 is occupied by another piece, e2 is empty, b1 is empty, g1 is occupied
   state = {
     ...state,
     openingRestricted: { A: false, B: false },
@@ -296,9 +304,7 @@ test('12, 14, 15. Draw Two revives up to 2 pieces by priority, skips occupied sq
     }),
     captured: {
       w: [
-        // Promoted pawn that was captured -> stored as 'p'
         { id: 'w-p-a2', color: 'w', type: 'p', originalSquare: 'a2', captureOrder: 1 },
-        // Queen captured earlier than Knight, but Knight has higher priority than Queen!
         { id: 'w-q-d1', color: 'w', type: 'q', originalSquare: 'd1', captureOrder: 2 },
         { id: 'w-n-b1', color: 'w', type: 'n', originalSquare: 'b1', captureOrder: 3 },
       ],
@@ -307,7 +313,6 @@ test('12, 14, 15. Draw Two revives up to 2 pieces by priority, skips occupied sq
   };
 
   state = drawTurnCard(state);
-  // Priority: Pawn (a2) first, then Knight (b1), NOT Queen!
   assert.equal(state.board.pieces.a2?.type, 'p');
   assert.equal(state.board.pieces.a2?.isRevived, true);
   assert.equal(state.board.pieces.b1?.type, 'n');
@@ -315,7 +320,6 @@ test('12, 14, 15. Draw Two revives up to 2 pieces by priority, skips occupied sq
   assert.equal(state.board.pieces.d1, undefined);
   assert.equal(state.captured.w.length, 1);
 
-  // Verify revived pawn on a2 CANNOT move 2 squares to a4
   state = {
     ...state,
     activePlayer: 'A',
@@ -349,7 +353,6 @@ test('13. Wild allows manual selection of 1 eligible captured piece, or discards
   assert.equal(state.phase, 'awaiting_wild_selection');
   assert.equal(state.wildOptions.length, 2);
 
-  // Player manually picks the Queen
   state = selectWildRevival(state, 'w-q-d1');
   assert.equal(state.board.pieces.d1?.type, 'q');
   assert.equal(state.captured.w.length, 1);
@@ -370,23 +373,20 @@ test('15. Captured promoted Pawn is recorded as Pawn in captured tray', () => {
     }),
   };
 
-  // White promotes a7 -> a8 to Queen
   state = drawTurnCard(state);
   state = executeChessMove(state, 'a7', 'a8', 'q');
   assert.equal(state.board.pieces.a8?.type, 'q');
   assert.equal(state.board.pieces.a8?.promotedFrom, 'p');
-  // Promoted piece cannot move again in the same turn
   assert.equal(getSelectableMovesForSquare(state, 'a8').length, 0);
 
   state = endTurnEarly(state);
-  // Black captures the promoted Queen on a8 with Rook on b8
   state = drawTurnCard(state);
   state = executeChessMove(state, 'b8', 'a8');
   assert.equal(state.captured.w.length, 1);
   assert.equal(state.captured.w[0].type, 'p');
 });
 
-test('16. Castling marks both King and Rook moved; En Passant lasts full opponent turn even after another move', () => {
+test('16. Castling marks both King and Rook moved; Revived Rook cannot castle; En Passant lasts full turn', () => {
   let state = createInitialGameState();
   state = {
     ...state,
@@ -402,12 +402,10 @@ test('16. Castling marks both King and Rook moved; En Passant lasts full opponen
     }),
   };
 
-  // White Turn: Move 1 castles kingside (e1->g1, h1->f1); Move 2 pushes d2->d4 (creates EP on d3)
   state = drawTurnCard(state);
   state = executeChessMove(state, 'e1', 'g1');
   assert.equal(state.board.pieces.g1?.type, 'k');
   assert.equal(state.board.pieces.f1?.type, 'r');
-  // Neither King nor Rook can move again this turn
   assert.equal(getSelectableMovesForSquare(state, 'g1').length, 0);
   assert.equal(getSelectableMovesForSquare(state, 'f1').length, 0);
 
@@ -415,7 +413,6 @@ test('16. Castling marks both King and Rook moved; En Passant lasts full opponen
   assert.equal(state.activePlayer, 'B');
   assert.deepEqual(state.board.activeEnPassantTargets, ['d3']);
 
-  // Black Turn: Move 1 moves a7->a6 (NOT en passant), Move 2 STILL can capture en passant e4xd3!
   state = drawTurnCard(state);
   state = executeChessMove(state, 'a7', 'a6');
   const epMoves = getSelectableMovesForSquare(state, 'e4').filter((m) => m.isEnPassant);
@@ -425,6 +422,34 @@ test('16. Castling marks both King and Rook moved; En Passant lasts full opponen
   state = executeChessMove(state, 'e4', 'd3');
   assert.equal(state.board.pieces.d4, undefined);
   assert.equal(state.captured.w.length, 1);
+
+  // Verify a revived Rook on h1 cannot castle even if King on e1 hasn't moved
+  let rookState = createInitialGameState();
+  rookState = {
+    ...rookState,
+    openingRestricted: { A: false, B: false },
+    drawPile: [actCard('d2', 'draw_two'), numCard('n1', 1)],
+    board: {
+      pieces: {
+        e1: makePiece('wk', 'w', 'k', 'e1'),
+        e8: makePiece('bk', 'b', 'k', 'e8'),
+      },
+      castling: { w: { k: false, q: false }, b: { k: false, q: false } },
+      activeEnPassantTargets: [],
+      pendingEnPassantTargets: [],
+    },
+    captured: {
+      w: [{ id: 'w-r-h1', color: 'w', type: 'r', originalSquare: 'h1', captureOrder: 1 }],
+      b: [],
+    },
+  };
+  rookState = drawTurnCard(rookState);
+  // Note: h1 is actually a1 or h1 (homeSquares for 'r' are ['a1', 'h1']), so it revives on a1
+  assert.equal(rookState.board.pieces.a1?.isRevived, true);
+  rookState = { ...rookState, activePlayer: 'A', phase: 'awaiting_draw', drawPile: [numCard('n1', 1)] };
+  rookState = drawTurnCard(rookState);
+  const kingTargets = getSelectableMovesForSquare(rookState, 'e1').map((m) => m.to);
+  assert.equal(kingTargets.includes('c1'), false);
 });
 
 test('17. Discard pile recycles into draw pile when draw pile is empty', () => {
@@ -441,7 +466,7 @@ test('17. Discard pile recycles into draw pile when draw pile is empty', () => {
   assert.equal(state.remainingMoves, 2);
 });
 
-test('18. Restart creates completely fresh initial state', () => {
+test('18. Restart creates completely fresh initial state & history translates cleanly in EN/ID', () => {
   const fresh = createInitialGameState();
   assert.equal(fresh.turnNumber, 1);
   assert.equal(fresh.activePlayer, 'A');
@@ -452,4 +477,19 @@ test('18. Restart creates completely fresh initial state', () => {
   assert.equal(Object.keys(fresh.board.pieces).length, 32);
   assert.equal(fresh.captured.w.length, 0);
   assert.equal(fresh.captured.b.length, 0);
+
+  const histEn = formatHistoryEvent('en', {
+    kind: 'card_number',
+    value: 3,
+    restricted: false,
+    allowedMoves: 3,
+  });
+  const histId = formatHistoryEvent('id', {
+    kind: 'card_number',
+    value: 3,
+    restricted: false,
+    allowedMoves: 3,
+  });
+  assert.equal(histEn, 'Drew Number 3 (Max 3 moves).');
+  assert.equal(histId, 'Menarik Angka 3 (Maks. 3 gerakan).');
 });

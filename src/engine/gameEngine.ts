@@ -1,9 +1,7 @@
 import type {
   ActionNotice,
   ArmyColor,
-  Card,
   GameState,
-  LegalChessMove,
   MoveRecord,
   PlayerId,
   PromotablePieceType,
@@ -43,49 +41,6 @@ export function getOpponentArmy(army: ArmyColor): ArmyColor {
   return army === 'w' ? 'b' : 'w';
 }
 
-export function getArmyLabelId(army: ArmyColor): string {
-  return army === 'w' ? 'Putih' : 'Hitam';
-}
-
-export function getPlayerLabelId(player: PlayerId): string {
-  return player === 'A' ? 'Pemain A' : 'Pemain B';
-}
-
-export function getPieceNameId(type: string): string {
-  switch (type) {
-    case 'p':
-      return 'Pion';
-    case 'n':
-      return 'Kuda';
-    case 'b':
-      return 'Gajah';
-    case 'r':
-      return 'Benteng';
-    case 'q':
-      return 'Menteri';
-    case 'k':
-      return 'Raja';
-    default:
-      return 'Bidak';
-  }
-}
-
-export function getCardLabelId(card: Card): string {
-  if (card.category === 'number') {
-    return `Angka ${card.value}`;
-  }
-  switch (card.kind) {
-    case 'skip':
-      return 'Lewati (Skip)';
-    case 'reverse':
-      return 'Tukar Pasukan (Reverse)';
-    case 'draw_two':
-      return 'Tarik Dua (+2)';
-    case 'wild':
-      return 'Bebas (Wild)';
-  }
-}
-
 export function createInitialGameState(rng: () => number = Math.random): GameState {
   const drawPile = createShuffledDeck(rng);
   const board = createInitialBoardState();
@@ -120,9 +75,8 @@ export function createInitialGameState(rng: () => number = Math.random): GameSta
     inCheckArmy: null,
     notice: {
       id: nextNoticeId(),
-      kind: 'info',
-      title: 'Pertandingan Dimulai',
-      detail: 'Pemain A (Putih) menarik kartu pertama. Pembatasan pembuka aktif (maks. 1 langkah).',
+      tone: 'info',
+      event: { kind: 'match_started' },
     },
     history: [],
   };
@@ -143,18 +97,19 @@ function checkStartOfTurnTerminalState(state: GameState): GameState {
     return {
       ...state,
       phase: 'game_over',
+      remainingMoves: 0,
+      maxMovesThisTurn: 0,
+      mustResolveCheckFirst: false,
       inCheckArmy: activeArmy,
       outcome: {
         status: 'checkmate',
         winner,
         winningArmy,
-        reason: `${getPlayerLabelId(winner)} (${getArmyLabelId(winningArmy)}) menang dengan Skakmat!`,
       },
       notice: {
         id: nextNoticeId(),
-        kind: 'checkmate',
-        title: 'Skakmat!',
-        detail: `${getArmyLabelId(activeArmy)} tidak memiliki langkah sah untuk keluar dari skak.`,
+        tone: 'checkmate',
+        event: { kind: 'checkmate_no_escape', army: activeArmy },
       },
     };
   }
@@ -175,16 +130,15 @@ function checkStartOfTurnTerminalState(state: GameState): GameState {
       return {
         ...state,
         phase: 'game_over',
+        remainingMoves: 0,
+        maxMovesThisTurn: 0,
+        mustResolveCheckFirst: false,
         inCheckArmy: null,
-        outcome: {
-          status: 'stalemate',
-          reason: 'Remis (Stalemate): Tidak ada langkah catur maupun kebangkitan bidak yang sah.',
-        },
+        outcome: { status: 'stalemate' },
         notice: {
           id: nextNoticeId(),
-          kind: 'info',
-          title: 'Permainan Seri (Stalemate)',
-          detail: 'Tidak ada langkah sah maupun aksi kebangkitan bidak yang tersedia.',
+          tone: 'info',
+          event: { kind: 'stalemate' },
         },
       };
     }
@@ -201,7 +155,8 @@ function advanceToNextTurn(
   state: GameState,
   notice: ActionNotice | null,
   extraHistory: MoveRecord[] = [],
-  overrides: Partial<GameState> = {}
+  overrides: Partial<GameState> = {},
+  clearCurrentCard = true
 ): GameState {
   const nextPlayer = getOpponentPlayer(state.activePlayer);
   const nextBoard = advanceEnPassantOnTurnEnd(state.board);
@@ -215,6 +170,7 @@ function advanceToNextTurn(
     activePlayer: nextPlayer,
     phase: 'awaiting_draw',
     board: nextBoard,
+    currentCard: clearCurrentCard ? null : (overrides.currentCard ?? state.currentCard),
     remainingMoves: 0,
     maxMovesThisTurn: 0,
     movedPieceIdsThisTurn: [],
@@ -229,10 +185,7 @@ function advanceToNextTurn(
 }
 
 /**
- * Draws a card at the start of the active player's turn and resolves it immediately:
- * - If player is in check: Action Cards are discarded and redrawn until a Number Card is drawn.
- * - If an Action Card cannot resolve (Draw Two / Wild with no valid targets): discarded and redrawn.
- * - Opening restriction: First Number Card for each player caps moves at 1.
+ * Draws a card at the start of the active player's turn and resolves it immediately.
  */
 export function drawTurnCard(
   inputState: GameState,
@@ -253,11 +206,10 @@ export function drawTurnCard(
 
   let drawPile = [...stateAfterCheckEval.drawPile];
   let discardPile = [...stateAfterCheckEval.discardPile];
-  const discardedThisStep: Card[] = [];
+  const discardedThisStep: typeof drawPile = [];
   const addedHistory: MoveRecord[] = [];
   let recycledDeck = false;
 
-  // Guard against infinite loop in pathological test decks
   const maxAttempts = drawPile.length + discardPile.length + 5;
   let attempts = 0;
 
@@ -272,21 +224,18 @@ export function drawTurnCard(
 
     const card = drawResult.card;
     if (!card) {
-      // No cards anywhere (only happens if deck was mocked empty)
       return {
         ...stateAfterCheckEval,
         drawPile,
         discardPile,
         notice: {
           id: nextNoticeId(),
-          kind: 'error',
-          title: 'Tumpukan Kartu Kosong',
-          detail: 'Tidak ada kartu tersisa untuk ditarik.',
+          tone: 'error',
+          event: { kind: 'deck_empty' },
         },
       };
     }
 
-    // Rule: While in check, Action Cards are unusable — discard & redraw until a Number Card is drawn
     if (inCheck && card.category === 'action') {
       discardPile.push(card);
       discardedThisStep.push(card);
@@ -296,7 +245,7 @@ export function drawTurnCard(
         player,
         army,
         type: 'card',
-        summary: `Menarik ${getCardLabelId(card)} saat skak — dibuang otomatis.`,
+        event: { kind: 'card_discarded_in_check', card },
       });
       continue;
     }
@@ -305,7 +254,6 @@ export function drawTurnCard(
       const wasRestricted = stateAfterCheckEval.openingRestricted[player];
       const allowedMoves = wasRestricted ? 1 : card.value;
 
-      // Move card immediately to discard pile as per rules ("resolved and placed in discard pile")
       discardPile.push(card);
 
       addedHistory.push({
@@ -314,19 +262,20 @@ export function drawTurnCard(
         player,
         army,
         type: 'card',
-        summary: wasRestricted
-          ? `Menarik Angka ${card.value} (Pembatasan pembuka: maks. 1 gerakan).`
-          : `Menarik Angka ${card.value} (Maks. ${allowedMoves} gerakan).`,
+        event: {
+          kind: 'card_number',
+          value: card.value,
+          restricted: wasRestricted,
+          allowedMoves,
+        },
       });
 
       const legalMoves = getLegalMovesForArmy(stateAfterCheckEval.board, army, []);
       if (legalMoves.length === 0) {
-        // No legal moves available -> turn ends immediately
         const endNotice: ActionNotice = {
           id: nextNoticeId(),
-          kind: 'info',
-          title: `${getPlayerLabelId(player)} tidak memiliki langkah sah`,
-          detail: `Kartu Angka ${card.value} tidak dapat dimainkan. Giliran berpindah.`,
+          tone: 'info',
+          event: { kind: 'no_legal_moves_turn_pass', player, value: card.value },
         };
         return advanceToNextTurn(
           {
@@ -339,24 +288,10 @@ export function drawTurnCard(
             lastRevivedSquares: [],
           },
           endNotice,
-          addedHistory
+          addedHistory,
+          {},
+          false
         );
-      }
-
-      const detailParts: string[] = [];
-      if (wasRestricted) {
-        detailParts.push(`Pembatasan pembuka: hanya 1 langkah diizinkan meski kartu bernilai ${card.value}.`);
-      } else {
-        detailParts.push(`Anda dapat menggerakkan hingga ${allowedMoves} bidak berbeda.`);
-      }
-      if (inCheck) {
-        detailParts.push('Raja dalam skak — langkah pertama wajib menghilangkan skak.');
-      }
-      if (discardedThisStep.length > 0) {
-        detailParts.push(`${discardedThisStep.length} kartu aksi dilewati karena kondisi skak.`);
-      }
-      if (recycledDeck) {
-        detailParts.push('Kartu terbuang dikocok ulang ke tumpukan.');
       }
 
       return {
@@ -377,17 +312,22 @@ export function drawTurnCard(
         lastRevivedSquares: [],
         notice: {
           id: nextNoticeId(),
-          kind: inCheck ? 'check' : 'info',
-          title: inCheck
-            ? `Skak! ${getCardLabelId(card)}`
-            : `${getPlayerLabelId(player)} menarik ${getCardLabelId(card)}`,
-          detail: detailParts.join(' '),
+          tone: inCheck ? 'check' : 'info',
+          event: {
+            kind: 'number_drawn',
+            player,
+            value: card.value,
+            allowedMoves,
+            restricted: wasRestricted,
+            inCheck,
+            discardedCount: discardedThisStep.length,
+            recycled: recycledDeck,
+          },
         },
         history: [...stateAfterCheckEval.history, ...addedHistory],
       };
     }
 
-    // Action Cards (only reachable when NOT in check)
     if (card.kind === 'skip') {
       discardPile.push(card);
       addedHistory.push({
@@ -396,14 +336,13 @@ export function drawTurnCard(
         player,
         army,
         type: 'card',
-        summary: `Menarik Lewati (Skip) — giliran ${getPlayerLabelId(player)} berakhir.`,
+        event: { kind: 'card_skip' },
       });
 
       const skipNotice: ActionNotice = {
         id: nextNoticeId(),
-        kind: 'skip',
-        title: `${getPlayerLabelId(player)} terkena Skip!`,
-        detail: 'Tidak ada bidak yang boleh bergerak. Giliran langsung berpindah ke lawan.',
+        tone: 'skip',
+        event: { kind: 'skip', player },
       };
 
       return advanceToNextTurn(
@@ -416,7 +355,9 @@ export function drawTurnCard(
           lastRevivedSquares: [],
         },
         skipNotice,
-        addedHistory
+        addedHistory,
+        {},
+        false
       );
     }
 
@@ -434,18 +375,21 @@ export function drawTurnCard(
         player,
         army,
         type: 'card',
-        summary: `Menarik Reverse! Pemain A kini mengendalikan ${getArmyLabelId(
-          nextOwnership.A
-        )}, Pemain B mengendalikan ${getArmyLabelId(nextOwnership.B)}.`,
+        event: {
+          kind: 'card_reverse',
+          armyA: nextOwnership.A,
+          armyB: nextOwnership.B,
+        },
       });
 
       const reverseNotice: ActionNotice = {
         id: nextNoticeId(),
-        kind: 'reverse',
-        title: 'Tukar Pasukan (Reverse)!',
-        detail: `Kepemilikan pasukan bertukar: Pemain A (${getArmyLabelId(
-          nextOwnership.A
-        )}) · Pemain B (${getArmyLabelId(nextOwnership.B)}). Papan diputar 180°.`,
+        tone: 'reverse',
+        event: {
+          kind: 'reverse',
+          armyA: nextOwnership.A,
+          armyB: nextOwnership.B,
+        },
       };
 
       return advanceToNextTurn(
@@ -462,7 +406,8 @@ export function drawTurnCard(
         {
           ownership: nextOwnership,
           isBoardRotated: nextRotated,
-        }
+        },
+        false
       );
     }
 
@@ -482,7 +427,7 @@ export function drawTurnCard(
           player,
           army,
           type: 'card',
-          summary: `Menarik Tarik Dua (+2) tetapi tidak ada bidak yang dapat dibangkitkan — dibuang.`,
+          event: { kind: 'card_draw_two_empty' },
         });
         continue;
       }
@@ -494,9 +439,11 @@ export function drawTurnCard(
         army,
         revivals
       );
-      const revivedSummary = revivals
-        .map((r) => `${getPieceNameId(r.capturedPiece.type)} di ${r.targetSquare}`)
-        .join(' dan ');
+
+      const revivalItems = revivals.map((r) => ({
+        pieceType: r.capturedPiece.type,
+        square: r.targetSquare,
+      }));
 
       addedHistory.push({
         id: nextHistoryId(),
@@ -504,7 +451,7 @@ export function drawTurnCard(
         player,
         army,
         type: 'revive',
-        summary: `Tarik Dua (+2) membangkitkan ${revivedSummary}.`,
+        event: { kind: 'card_draw_two_revive', revivals: revivalItems },
       });
 
       const oppArmy = getOpponentArmy(army);
@@ -512,11 +459,12 @@ export function drawTurnCard(
 
       const reviveNotice: ActionNotice = {
         id: nextNoticeId(),
-        kind: 'revive',
-        title: `Tarik Dua (+2): ${revivals.length} Bidak Bangkit`,
-        detail: `${revivedSummary} kembali ke medan perang.${
-          oppInCheck ? ` Raja ${getArmyLabelId(oppArmy)} terkena Skak!` : ''
-        }`,
+        tone: 'revive',
+        event: {
+          kind: 'draw_two',
+          revivals: revivalItems,
+          oppInCheckArmy: oppInCheck ? oppArmy : null,
+        },
       };
 
       return advanceToNextTurn(
@@ -531,7 +479,9 @@ export function drawTurnCard(
           lastRevivedSquares: revivals.map((r) => r.targetSquare),
         },
         reviveNotice,
-        addedHistory
+        addedHistory,
+        {},
+        false
       );
     }
 
@@ -551,7 +501,7 @@ export function drawTurnCard(
           player,
           army,
           type: 'card',
-          summary: `Menarik Kartu Bebas (Wild) tetapi tidak ada target kebangkitan yang sah — dibuang.`,
+          event: { kind: 'card_wild_empty' },
         });
         continue;
       }
@@ -563,7 +513,7 @@ export function drawTurnCard(
         player,
         army,
         type: 'card',
-        summary: `Menarik Kartu Bebas (Wild) — memilih 1 bidak untuk dibangkitkan.`,
+        event: { kind: 'card_wild_prompt' },
       });
 
       return {
@@ -577,9 +527,8 @@ export function drawTurnCard(
         lastRevivedSquares: [],
         notice: {
           id: nextNoticeId(),
-          kind: 'revive',
-          title: 'Kartu Bebas (Wild)',
-          detail: `Pilih satu bidak ${getArmyLabelId(army)} yang tertangkap untuk dibangkitkan ke petak asalnya.`,
+          tone: 'revive',
+          event: { kind: 'wild_prompt', army },
         },
         history: [...stateAfterCheckEval.history, ...addedHistory],
       };
@@ -627,7 +576,6 @@ export function selectWildRevival(state: GameState, capturedPieceId: string): Ga
 
   const oppArmy = getOpponentArmy(army);
   const oppInCheck = isArmyInCheck(revivedBoard, oppArmy);
-  const pieceLabel = getPieceNameId(chosen.capturedPiece.type);
 
   const reviveRecord: MoveRecord = {
     id: nextHistoryId(),
@@ -635,16 +583,22 @@ export function selectWildRevival(state: GameState, capturedPieceId: string): Ga
     player,
     army,
     type: 'revive',
-    summary: `Wild membangkitkan ${pieceLabel} ke petak ${chosen.targetSquare}.`,
+    event: {
+      kind: 'card_wild_revive',
+      pieceType: chosen.capturedPiece.type,
+      square: chosen.targetSquare,
+    },
   };
 
   const notice: ActionNotice = {
     id: nextNoticeId(),
-    kind: 'revive',
-    title: `${pieceLabel} Bangkit di ${chosen.targetSquare}`,
-    detail: `Efek Kartu Bebas selesai. Giliran berpindah ke lawan.${
-      oppInCheck ? ` Raja ${getArmyLabelId(oppArmy)} terkena Skak!` : ''
-    }`,
+    tone: 'revive',
+    event: {
+      kind: 'wild_done',
+      pieceType: chosen.capturedPiece.type,
+      square: chosen.targetSquare,
+      oppInCheckArmy: oppInCheck ? oppArmy : null,
+    },
   };
 
   return advanceToNextTurn(
@@ -655,7 +609,9 @@ export function selectWildRevival(state: GameState, capturedPieceId: string): Ga
       lastRevivedSquares: [chosen.targetSquare],
     },
     notice,
-    [reviveRecord]
+    [reviveRecord],
+    {},
+    false
   );
 }
 
@@ -681,9 +637,8 @@ export function executeChessMove(
       ...state,
       notice: {
         id: nextNoticeId(),
-        kind: 'error',
-        title: 'Bidak Tidak Sah',
-        detail: `Pilih bidak ${getArmyLabelId(army)} milik Anda.`,
+        tone: 'error',
+        event: { kind: 'invalid_piece_army', army },
       },
     };
   }
@@ -693,9 +648,8 @@ export function executeChessMove(
       ...state,
       notice: {
         id: nextNoticeId(),
-        kind: 'warning',
-        title: 'Bidak Sudah Bergerak',
-        detail: 'Setiap bidak hanya boleh bergerak satu kali dalam satu giliran.',
+        tone: 'warning',
+        event: { kind: 'piece_already_moved' },
       },
     };
   }
@@ -716,11 +670,8 @@ export function executeChessMove(
       ...state,
       notice: {
         id: nextNoticeId(),
-        kind: 'warning',
-        title: 'Langkah Tidak Sah',
-        detail: state.mustResolveCheckFirst
-          ? 'Raja sedang skak — langkah harus menyelamatkan Raja.'
-          : 'Petak tujuan bukan langkah catur yang sah.',
+        tone: 'warning',
+        event: { kind: 'illegal_move', mustResolveCheck: state.mustResolveCheckFirst },
       },
     };
   }
@@ -746,9 +697,12 @@ export function executeChessMove(
     army,
     type: 'move',
     san: chosenMove.san,
-    summary: `${chosenMove.san}${
-      applied.capturedPiece ? ` (menangkap ${getPieceNameId(applied.capturedPiece.type)})` : ''
-    }${gaveCheck ? ' — Skak!' : ''}`,
+    event: {
+      kind: 'move',
+      san: chosenMove.san,
+      capturedType: applied.capturedPiece?.type,
+      gaveCheck,
+    },
   };
 
   const baseUpdated: GameState = {
@@ -775,18 +729,18 @@ export function executeChessMove(
         ...baseUpdated,
         phase: 'game_over',
         remainingMoves: 0,
+        maxMovesThisTurn: 0,
+        mustResolveCheckFirst: false,
         inCheckArmy: oppArmy,
         outcome: {
           status: 'checkmate',
           winner: player,
           winningArmy: army,
-          reason: `${getPlayerLabelId(player)} (${getArmyLabelId(army)}) menang dengan Skakmat!`,
         },
         notice: {
           id: nextNoticeId(),
-          kind: 'checkmate',
-          title: 'Skakmat!',
-          detail: `${chosenMove.san} mengakhiri pertandingan. ${getPlayerLabelId(player)} menang!`,
+          tone: 'checkmate',
+          event: { kind: 'checkmate_move', san: chosenMove.san, winner: player },
         },
         history: [...state.history, moveRecord],
       };
@@ -794,9 +748,8 @@ export function executeChessMove(
 
     const checkNotice: ActionNotice = {
       id: nextNoticeId(),
-      kind: 'check',
-      title: 'Skak! Giliran Berakhir',
-      detail: `${chosenMove.san} menempatkan Raja ${getArmyLabelId(oppArmy)} dalam skak. Sisa gerakan hangus.`,
+      tone: 'check',
+      event: { kind: 'stop_check', san: chosenMove.san, oppArmy },
     };
 
     return advanceToNextTurn(
@@ -808,11 +761,11 @@ export function executeChessMove(
 
   // If budget exhausted, end turn
   if (nextRemaining <= 0) {
+    const nextPlayer = getOpponentPlayer(player);
     const turnDoneNotice: ActionNotice = {
       id: nextNoticeId(),
-      kind: 'info',
-      title: `Giliran ${getPlayerLabelId(player)} Selesai`,
-      detail: `Giliran berpindah ke ${getPlayerLabelId(getOpponentPlayer(player))}.`,
+      tone: 'info',
+      event: { kind: 'turn_finished', player, nextPlayer },
     };
     return advanceToNextTurn(baseUpdated, turnDoneNotice, [moveRecord]);
   }
@@ -822,9 +775,8 @@ export function executeChessMove(
   if (furtherMoves.length === 0) {
     const noMovesNotice: ActionNotice = {
       id: nextNoticeId(),
-      kind: 'info',
-      title: 'Tidak Ada Gerakan Lanjutan',
-      detail: 'Semua bidak lain tidak memiliki langkah sah. Giliran berpindah.',
+      tone: 'info',
+      event: { kind: 'no_further_moves' },
     };
     return advanceToNextTurn(
       { ...baseUpdated, remainingMoves: 0 },
@@ -838,9 +790,8 @@ export function executeChessMove(
     inCheckArmy: stillInCheck ? army : null,
     notice: {
       id: nextNoticeId(),
-      kind: 'info',
-      title: `Langkah ${chosenMove.san} Berhasil`,
-      detail: `Tersisa ${nextRemaining} gerakan lagi. Pilih bidak lain atau akhiri giliran lebih awal.`,
+      tone: 'info',
+      event: { kind: 'move_success', san: chosenMove.san, remaining: nextRemaining },
     },
     history: [...state.history, moveRecord],
   };
@@ -860,9 +811,8 @@ export function endTurnEarly(state: GameState): GameState {
       ...state,
       notice: {
         id: nextNoticeId(),
-        kind: 'warning',
-        title: 'Tidak Bisa Mengakhiri Giliran',
-        detail: 'Raja sedang dalam skak — Anda wajib melangkah untuk menyelamatkan Raja.',
+        tone: 'warning',
+        event: { kind: 'cannot_end_in_check' },
       },
     };
   }
@@ -877,16 +827,15 @@ export function endTurnEarly(state: GameState): GameState {
     player,
     army,
     type: 'system',
-    summary: `Mengakhiri giliran lebih awal (${usedMoves}/${state.maxMovesThisTurn} gerakan digunakan).`,
+    event: { kind: 'end_early', used: usedMoves, max: state.maxMovesThisTurn },
   };
 
   return advanceToNextTurn(
     state,
     {
       id: nextNoticeId(),
-      kind: 'info',
-      title: 'Giliran Diakhiri',
-      detail: `${getPlayerLabelId(player)} memilih tidak memakai sisa ${state.remainingMoves} gerakan.`,
+      tone: 'info',
+      event: { kind: 'ended_early', player, remaining: state.remainingMoves },
     },
     [endRecord]
   );
@@ -895,7 +844,7 @@ export function endTurnEarly(state: GameState): GameState {
 /**
  * Helper for UI: returns legal moves for a specific square if the piece can move this turn.
  */
-export function getSelectableMovesForSquare(state: GameState, square: Square): LegalChessMove[] {
+export function getSelectableMovesForSquare(state: GameState, square: Square) {
   if (state.phase !== 'moving_pieces' || state.remainingMoves <= 0) {
     return [];
   }

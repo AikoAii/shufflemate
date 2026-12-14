@@ -1,6 +1,6 @@
 {
-  "name": "Chess × UNO",
-  "description": "Permainan strategi catur lokal dua pemain dengan sistem kartu aksi ala UNO.",
+  "name": "SHUFFLEMATE",
+  "description": "A tactical Chess × UNO hybrid strategy board game for two local players.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

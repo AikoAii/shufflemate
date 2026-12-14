@@ -1,3 +1,5 @@
+export type Language = 'en' | 'id';
+
 export type PlayerId = 'A' | 'B';
 export type ArmyColor = 'w' | 'b';
 export type PieceType = 'p' | 'n' | 'b' | 'r' | 'q' | 'k';
@@ -60,8 +62,8 @@ export type TurnPhase =
 
 export type GameOutcome =
   | { status: 'ongoing' }
-  | { status: 'checkmate'; winner: PlayerId; winningArmy: ArmyColor; reason: string }
-  | { status: 'stalemate'; reason: string };
+  | { status: 'checkmate'; winner: PlayerId; winningArmy: ArmyColor }
+  | { status: 'stalemate' };
 
 export interface CastlingRights {
   w: { k: boolean; q: boolean };
@@ -83,21 +85,70 @@ export interface LegalChessMove {
   epTargetSquare?: Square;
 }
 
+export interface RevivalSummaryItem {
+  pieceType: Exclude<PieceType, 'k'>;
+  square: Square;
+}
+
+export type HistoryEvent =
+  | { kind: 'card_discarded_in_check'; card: Card }
+  | { kind: 'card_number'; value: NumberCardValue; restricted: boolean; allowedMoves: number }
+  | { kind: 'card_skip' }
+  | { kind: 'card_reverse'; armyA: ArmyColor; armyB: ArmyColor }
+  | { kind: 'card_draw_two_empty' }
+  | { kind: 'card_draw_two_revive'; revivals: RevivalSummaryItem[] }
+  | { kind: 'card_wild_empty' }
+  | { kind: 'card_wild_prompt' }
+  | { kind: 'card_wild_revive'; pieceType: Exclude<PieceType, 'k'>; square: Square }
+  | { kind: 'move'; san: string; capturedType?: Exclude<PieceType, 'k'>; gaveCheck: boolean }
+  | { kind: 'end_early'; used: number; max: number };
+
 export interface MoveRecord {
   id: string;
   turnNumber: number;
   player: PlayerId;
   army: ArmyColor;
   type: 'card' | 'move' | 'revive' | 'system';
-  summary: string;
+  event: HistoryEvent;
   san?: string;
 }
 
+export type NoticeEvent =
+  | { kind: 'match_started' }
+  | { kind: 'deck_empty' }
+  | { kind: 'checkmate_no_escape'; army: ArmyColor }
+  | { kind: 'checkmate_move'; san: string; winner: PlayerId }
+  | { kind: 'stalemate' }
+  | { kind: 'no_legal_moves_turn_pass'; player: PlayerId; value: NumberCardValue }
+  | {
+      kind: 'number_drawn';
+      player: PlayerId;
+      value: NumberCardValue;
+      allowedMoves: number;
+      restricted: boolean;
+      inCheck: boolean;
+      discardedCount: number;
+      recycled: boolean;
+    }
+  | { kind: 'skip'; player: PlayerId }
+  | { kind: 'reverse'; armyA: ArmyColor; armyB: ArmyColor }
+  | { kind: 'draw_two'; revivals: RevivalSummaryItem[]; oppInCheckArmy: ArmyColor | null }
+  | { kind: 'wild_prompt'; army: ArmyColor }
+  | { kind: 'wild_done'; pieceType: Exclude<PieceType, 'k'>; square: Square; oppInCheckArmy: ArmyColor | null }
+  | { kind: 'invalid_piece_army'; army: ArmyColor }
+  | { kind: 'piece_already_moved' }
+  | { kind: 'illegal_move'; mustResolveCheck: boolean }
+  | { kind: 'stop_check'; san: string; oppArmy: ArmyColor }
+  | { kind: 'turn_finished'; player: PlayerId; nextPlayer: PlayerId }
+  | { kind: 'no_further_moves' }
+  | { kind: 'move_success'; san: string; remaining: number }
+  | { kind: 'cannot_end_in_check' }
+  | { kind: 'ended_early'; player: PlayerId; remaining: number };
+
 export interface ActionNotice {
   id: string;
-  kind: 'info' | 'warning' | 'check' | 'checkmate' | 'reverse' | 'revive' | 'skip' | 'error';
-  title: string;
-  detail: string;
+  tone: 'info' | 'warning' | 'check' | 'checkmate' | 'reverse' | 'revive' | 'skip' | 'error';
+  event: NoticeEvent;
 }
 
 export interface BoardState {

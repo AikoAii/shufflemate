@@ -1,6 +1,7 @@
 import React from 'react';
 import { Ban, RefreshCw, Layers, Sparkles } from 'lucide-react';
-import type { Card, CardColor } from '../types/game';
+import type { Card, CardColor, Language } from '../types/game';
+import { getCardFooterLabel, UI_COPY } from '../i18n/translations';
 
 const COLOR_STYLES: Record<
   CardColor,
@@ -8,7 +9,6 @@ const COLOR_STYLES: Record<
     bg: string;
     border: string;
     innerFrame: string;
-    badge: string;
     text: string;
   }
 > = {
@@ -16,78 +16,70 @@ const COLOR_STYLES: Record<
     bg: 'bg-[#A62A24]',
     border: 'border-[#F2B3A8]/35',
     innerFrame: 'border-[#FCE5DF]/25',
-    badge: 'text-[#FFF4EE]',
     text: 'text-[#FFF4EE]',
   },
   cobalt: {
     bg: 'bg-[#1D4FA8]',
     border: 'border-[#A3C5FF]/35',
     innerFrame: 'border-[#E0ECFF]/25',
-    badge: 'text-[#F2F7FF]',
     text: 'text-[#F2F7FF]',
   },
   emerald: {
     bg: 'bg-[#147448]',
     border: 'border-[#9BE8C3]/35',
     innerFrame: 'border-[#DCFCEB]/25',
-    badge: 'text-[#F0FDF6]',
     text: 'text-[#F0FDF6]',
   },
   amber: {
     bg: 'bg-[#B36A12]',
     border: 'border-[#FAD68F]/35',
     innerFrame: 'border-[#FEF2D6]/25',
-    badge: 'text-[#FFF9EC]',
     text: 'text-[#FFF9EC]',
   },
   obsidian: {
     bg: 'bg-[#2C1D4E]',
     border: 'border-[#E5A93C]/55',
     innerFrame: 'border-[#E5A93C]/35',
-    badge: 'text-[#FCE7B2]',
     text: 'text-[#FDF7E7]',
   },
 };
 
 interface CardFrontProps {
   card: Card;
+  lang: Language;
   compact?: boolean;
   className?: string;
 }
 
 export const CardFront: React.FC<CardFrontProps> = ({
   card,
+  lang,
   compact = false,
   className = '',
 }) => {
   const style = COLOR_STYLES[card.color];
 
   let cornerLabel = '';
-  let footerLabel = '';
-
   if (card.category === 'number') {
     cornerLabel = String(card.value);
-    footerLabel = `Angka ${card.value}`;
   } else {
     switch (card.kind) {
       case 'skip':
         cornerLabel = 'SKP';
-        footerLabel = 'Lewati';
         break;
       case 'reverse':
         cornerLabel = 'REV';
-        footerLabel = 'Tukar';
         break;
       case 'draw_two':
         cornerLabel = '+2';
-        footerLabel = 'Bangkit 2';
         break;
       case 'wild':
         cornerLabel = 'WLD';
-        footerLabel = 'Bebas';
         break;
     }
   }
+
+  const footerLabel = getCardFooterLabel(lang, card);
 
   return (
     <div
@@ -95,12 +87,10 @@ export const CardFront: React.FC<CardFrontProps> = ({
         compact ? 'w-20 h-28 p-2' : 'w-28 h-40 p-2.5'
       } ${className}`}
     >
-      {/* Subtle geometric card frame */}
       <div
         className={`pointer-events-none absolute inset-1.5 rounded-lg border ${style.innerFrame}`}
       />
 
-      {/* Top corner index */}
       <div className="relative z-10 flex items-center justify-between leading-none">
         <span
           className={`font-mono font-bold tabular-nums tracking-tight ${
@@ -119,7 +109,6 @@ export const CardFront: React.FC<CardFrontProps> = ({
         )}
       </div>
 
-      {/* Center geometric emblem */}
       <div className="relative z-10 flex items-center justify-center flex-1">
         {card.category === 'number' ? (
           <span
@@ -150,7 +139,6 @@ export const CardFront: React.FC<CardFrontProps> = ({
         )}
       </div>
 
-      {/* Bottom label */}
       <div className="relative z-10 flex items-center justify-between leading-none">
         <span
           className={`font-semibold tracking-wide uppercase ${
@@ -170,6 +158,7 @@ export const CardFront: React.FC<CardFrontProps> = ({
 };
 
 interface CardBackProps {
+  lang: Language;
   compact?: boolean;
   count?: number;
   interactive?: boolean;
@@ -179,13 +168,17 @@ interface CardBackProps {
 }
 
 export const CardBackButton: React.FC<CardBackProps> = ({
+  lang,
   compact = false,
   count,
   interactive = false,
   disabled = false,
   onClick,
-  label = 'Tarik Kartu',
+  label,
 }) => {
+  const copy = UI_COPY[lang];
+  const cardUnit = lang === 'id' ? 'kartu' : 'left';
+
   const content = (
     <div
       className={`relative select-none rounded-xl border border-[#E5A93C]/45 bg-[#201917] shadow-lg flex flex-col items-center justify-center overflow-hidden ${
@@ -196,7 +189,6 @@ export const CardBackButton: React.FC<CardBackProps> = ({
           : ''
       }`}
     >
-      {/* Layered deck edge effect */}
       <div className="pointer-events-none absolute inset-1.5 rounded-lg border border-[#E5A93C]/25" />
       <svg viewBox="0 0 64 64" className={compact ? 'w-9 h-9' : 'w-12 h-12'} aria-hidden="true">
         <polygon
@@ -218,19 +210,19 @@ export const CardBackButton: React.FC<CardBackProps> = ({
           y="36"
           textAnchor="middle"
           fill="#F5E5C0"
-          fontSize="12"
+          fontSize="11"
           fontWeight="700"
           fontFamily="Fraunces, serif"
         >
-          C×U
+          SM
         </text>
       </svg>
       <span className="mt-1.5 text-[11px] font-semibold text-[#F3EFE6] tracking-wide whitespace-nowrap">
-        {interactive ? (disabled ? 'Menunggu' : 'Tarik Kartu') : 'Tumpukan'}
+        {interactive ? (disabled ? copy.waitingLabel : copy.tapToDraw) : copy.drawPileLabel}
       </span>
       {typeof count === 'number' && (
         <span className="mt-0.5 text-[11px] font-mono tabular-nums text-[#E5A93C]">
-          {count} kartu
+          {count} {cardUnit}
         </span>
       )}
     </div>
@@ -245,7 +237,7 @@ export const CardBackButton: React.FC<CardBackProps> = ({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      aria-label={label}
+      aria-label={label ?? copy.drawCardCta}
       className="group relative focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E5A93C] rounded-xl disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
     >
       {content}

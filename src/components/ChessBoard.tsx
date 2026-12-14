@@ -2,22 +2,22 @@ import React from 'react';
 import type {
   ArmyColor,
   BoardState,
+  Language,
   LegalChessMove,
   PlayerId,
   Square,
 } from '../types/game';
-import { getArmyLabelId, getPieceNameId, getPlayerLabelId } from '../engine/gameEngine';
+import { getArmyName, getPieceName, getPlayerName, UI_COPY } from '../i18n/translations';
 import { ChessPieceSvg } from './ChessPieceSvg';
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const;
 const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'] as const;
 
 interface ChessBoardProps {
+  lang: Language;
   board: BoardState;
   activePlayer: PlayerId;
   ownership: Record<PlayerId, ArmyColor>;
-  flipped: boolean;
-  reverseAnimKey: number;
   selectedSquare: Square | null;
   legalMovesFromSelection: LegalChessMove[];
   movedPieceIdsThisTurn: string[];
@@ -30,11 +30,10 @@ interface ChessBoardProps {
 }
 
 export const ChessBoard: React.FC<ChessBoardProps> = ({
+  lang,
   board,
   activePlayer,
   ownership,
-  flipped,
-  reverseAnimKey,
   selectedSquare,
   legalMovesFromSelection,
   movedPieceIdsThisTurn,
@@ -45,6 +44,11 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   canInteract,
   onSquareClick,
 }) => {
+  const copy = UI_COPY[lang];
+  const activeArmy = ownership[activePlayer];
+  // Automatic orientation: always keep active player's controlled army at the bottom
+  const flipped = activeArmy === 'b';
+
   const displayRanks = flipped ? [...RANKS].reverse() : [...RANKS];
   const displayFiles = flipped ? [...FILES].reverse() : [...FILES];
 
@@ -62,7 +66,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
 
   const movedSet = new Set(movedPieceIdsThisTurn);
   const revivedSet = new Set(lastRevivedSquares);
-  const activeArmy = ownership[activePlayer];
 
   return (
     <div className="flex flex-col items-center w-full max-w-[min(82vh,640px)] mx-auto select-none">
@@ -78,47 +81,49 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
             aria-hidden="true"
           />
           <span className="font-semibold text-[#F3EFE6]">
-            {getPlayerLabelId(topOwner)}
+            {getPlayerName(lang, topOwner)}
           </span>
           <span className="text-[#9DA4B0]" aria-hidden="true">·</span>
-          <span className="text-[#9DA4B0]">Pasukan {getArmyLabelId(topArmy)}</span>
+          <span className="text-[#9DA4B0]">
+            {copy.armyLabel} {getArmyName(lang, topArmy)}
+          </span>
         </div>
         {activePlayer === topOwner && (
-          <span className="font-medium text-[#E5A93C]">Giliran Aktif</span>
+          <span className="font-medium text-[#E5A93C]">{copy.activeTurnBadge}</span>
         )}
       </div>
 
       {/* Mahogany Frame + 8x8 Board */}
       <div
-        key={reverseAnimKey}
-        className={`relative w-full aspect-square rounded-xl p-2 sm:p-3 bg-[#3D2417] border border-[#6E452E] shadow-[0_20px_50px_rgba(0,0,0,0.6)] transition-transform duration-300 ${
-          reverseAnimKey > 0 ? 'animate-piece-arrive' : ''
-        }`}
+        className="relative w-full aspect-square rounded-xl p-2 sm:p-3 bg-[#3D2417] border border-[#6E452E] shadow-[0_20px_50px_rgba(0,0,0,0.6)]"
         data-testid="chess-board"
+        data-orientation={flipped ? 'black-bottom' : 'white-bottom'}
       >
         <div className="grid grid-cols-[14px_1fr_14px] grid-rows-[16px_1fr_16px] gap-1 w-full h-full">
-          {/* Top-left spacer */}
           <span aria-hidden="true" />
-          {/* Top File Coordinates */}
-          <div className="grid grid-cols-8 items-center text-[10px] font-mono text-[#D5BFA8]/80 text-center">
+          {/* Top File Coordinates (always upright and matching orientation) */}
+          <div className="grid grid-cols-8 items-center text-[10px] font-mono text-[#D5BFA8]/85 text-center">
             {displayFiles.map((f) => (
               <span key={`top-${f}`}>{f}</span>
             ))}
           </div>
-          {/* Top-right spacer */}
           <span aria-hidden="true" />
 
           {/* Left Rank Coordinates */}
-          <div className="grid grid-rows-8 items-center text-center text-[10px] font-mono text-[#D5BFA8]/80">
+          <div className="grid grid-rows-8 items-center text-center text-[10px] font-mono text-[#D5BFA8]/85">
             {displayRanks.map((r) => (
               <span key={`left-${r}`}>{r}</span>
             ))}
           </div>
 
-          {/* 64 Squares Grid */}
-          <div className="grid grid-cols-8 grid-rows-8 w-full h-full rounded-sm overflow-hidden border border-[#24130B]">
-            {displayRanks.map((rank, rIdx) =>
-              displayFiles.map((file, fIdx) => {
+          {/* 64 Squares Grid — rotates smoothly 180deg via CSS transform */}
+          <div
+            className={`grid grid-cols-8 grid-rows-8 w-full h-full rounded-sm overflow-hidden border border-[#24130B] transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              flipped ? 'rotate-180' : 'rotate-0'
+            }`}
+          >
+            {RANKS.map((rank) =>
+              FILES.map((file) => {
                 const sq = `${file}${rank}` as Square;
                 const fileNum = FILES.indexOf(file);
                 const rankNum = Number(rank);
@@ -142,19 +147,18 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                   canInteract && piece && piece.color === activeArmy && !hasMovedThisTurn
                 );
 
-                // Accessible label for screen readers & automated tests
                 const pieceDesc = piece
-                  ? `${getPieceNameId(piece.type)} ${getArmyLabelId(piece.color)}`
-                  : 'Kosong';
+                  ? `${getPieceName(lang, piece.type)} (${getArmyName(lang, piece.color)})`
+                  : copy.emptySquare;
                 const stateHints: string[] = [];
-                if (isSelected) stateHints.push('terpilih');
+                if (isSelected) stateHints.push(copy.hintSelected);
                 if (isLegalMove) {
-                  stateHints.push(isCaptureTarget ? 'dapat ditangkap' : 'tujuan sah');
+                  stateHints.push(isCaptureTarget ? copy.hintCapture : copy.hintLegal);
                 }
-                if (hasMovedThisTurn) stateHints.push('sudah bergerak');
-                if (isKingInCheck) stateHints.push('skak');
+                if (hasMovedThisTurn) stateHints.push(copy.hintMoved);
+                if (isKingInCheck) stateHints.push(copy.hintCheck);
 
-                const ariaLabel = `Petak ${sq}, ${pieceDesc}${
+                const ariaLabel = `${copy.squarePrefix} ${sq}, ${pieceDesc}${
                   stateHints.length > 0 ? `, ${stateHints.join(', ')}` : ''
                 }`;
 
@@ -173,7 +177,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                         : 'cursor-default'
                     }`}
                   >
-                    {/* Last Move Highlight */}
                     {isLastMove && !isSelected && (
                       <span
                         className="pointer-events-none absolute inset-0 bg-[#E5A93C]/30"
@@ -181,7 +184,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                       />
                     )}
 
-                    {/* Revived Square Arrival Highlight */}
                     {isRevivedHere && (
                       <span
                         className="pointer-events-none absolute inset-0 bg-[#1E9E63]/35 ring-2 ring-inset ring-[#34D399]"
@@ -189,7 +191,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                       />
                     )}
 
-                    {/* Selected Square Ring */}
                     {isSelected && (
                       <span
                         className="pointer-events-none absolute inset-0 bg-[#E5A93C]/45 ring-2 ring-inset ring-[#FFF3D1]"
@@ -197,7 +198,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                       />
                     )}
 
-                    {/* King in Check Danger Highlight */}
                     {isKingInCheck && (
                       <span
                         className="pointer-events-none absolute inset-0 bg-[#DC2626]/55 ring-2 ring-inset ring-[#FCA5A5]"
@@ -205,21 +205,24 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                       />
                     )}
 
-                    {/* Piece SVG */}
+                    {/* Counter-rotated Piece Container keeps pieces upright when board spins 180deg */}
                     {piece && (
                       <div
-                        className={`relative z-10 w-[84%] h-[84%] transition-transform duration-150 ${
-                          isSelected ? 'scale-105' : ''
-                        } ${isRevivedHere ? 'animate-piece-arrive' : ''} ${
-                          hasMovedThisTurn ? 'opacity-65' : ''
-                        }`}
+                        className={`relative z-10 w-[84%] h-[84%] transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                          flipped ? 'rotate-180' : 'rotate-0'
+                        } ${hasMovedThisTurn ? 'opacity-65' : ''}`}
                       >
-                        <ChessPieceSvg type={piece.type} color={piece.color} />
-                        {/* Already moved this turn badge */}
+                        <div
+                          className={`w-full h-full transition-transform duration-150 ${
+                            isSelected ? 'scale-105' : ''
+                          } ${isRevivedHere ? 'animate-piece-arrive' : ''}`}
+                        >
+                          <ChessPieceSvg type={piece.type} color={piece.color} />
+                        </div>
                         {hasMovedThisTurn && (
                           <span
                             className="pointer-events-none absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-[#111418]/90 border border-[#E5A93C]/80 flex items-center justify-center text-[8px] font-bold text-[#E5A93C]"
-                            title="Sudah bergerak pada giliran ini"
+                            title={copy.alreadyMovedTooltip}
                             aria-hidden="true"
                           >
                             ✓
@@ -228,7 +231,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                       </div>
                     )}
 
-                    {/* Legal Destination Indicator */}
                     {showMoveHints && isLegalMove && !isCaptureTarget && (
                       <span
                         className="pointer-events-none relative z-20 w-3.5 h-3.5 rounded-full bg-[#1B1815]/45 ring-2 ring-[#FFF8EB]/55"
@@ -236,34 +238,11 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                       />
                     )}
 
-                    {/* Legal Capture Indicator */}
                     {showMoveHints && isCaptureTarget && (
                       <span
                         className="pointer-events-none absolute inset-1 z-20 rounded-full border-[3px] border-[#DC2626]/85 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.45)]"
                         aria-hidden="true"
                       />
-                    )}
-
-                    {/* Tiny corner coordinate on edge squares for quick orientation */}
-                    {fIdx === 0 && (
-                      <span
-                        className={`pointer-events-none absolute top-0.5 left-1 text-[9px] font-mono leading-none opacity-65 ${
-                          isLightSquare ? 'text-[#5C3A21]' : 'text-[#F3E2C7]'
-                        }`}
-                        aria-hidden="true"
-                      >
-                        {rank}
-                      </span>
-                    )}
-                    {rIdx === 7 && (
-                      <span
-                        className={`pointer-events-none absolute bottom-0.5 right-1 text-[9px] font-mono leading-none opacity-65 ${
-                          isLightSquare ? 'text-[#5C3A21]' : 'text-[#F3E2C7]'
-                        }`}
-                        aria-hidden="true"
-                      >
-                        {file}
-                      </span>
                     )}
                   </button>
                 );
@@ -272,21 +251,19 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
           </div>
 
           {/* Right Rank Coordinates */}
-          <div className="grid grid-rows-8 items-center text-center text-[10px] font-mono text-[#D5BFA8]/80">
+          <div className="grid grid-rows-8 items-center text-center text-[10px] font-mono text-[#D5BFA8]/85">
             {displayRanks.map((r) => (
               <span key={`right-${r}`}>{r}</span>
             ))}
           </div>
 
-          {/* Bottom-left spacer */}
           <span aria-hidden="true" />
           {/* Bottom File Coordinates */}
-          <div className="grid grid-cols-8 items-center text-[10px] font-mono text-[#D5BFA8]/80 text-center">
+          <div className="grid grid-cols-8 items-center text-[10px] font-mono text-[#D5BFA8]/85 text-center">
             {displayFiles.map((f) => (
               <span key={`bot-${f}`}>{f}</span>
             ))}
           </div>
-          {/* Bottom-right spacer */}
           <span aria-hidden="true" />
         </div>
       </div>
@@ -303,13 +280,15 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
             aria-hidden="true"
           />
           <span className="font-semibold text-[#F3EFE6]">
-            {getPlayerLabelId(bottomOwner)}
+            {getPlayerName(lang, bottomOwner)}
           </span>
           <span className="text-[#9DA4B0]" aria-hidden="true">·</span>
-          <span className="text-[#9DA4B0]">Pasukan {getArmyLabelId(bottomArmy)}</span>
+          <span className="text-[#9DA4B0]">
+            {copy.armyLabel} {getArmyName(lang, bottomArmy)}
+          </span>
         </div>
         {activePlayer === bottomOwner && (
-          <span className="font-medium text-[#E5A93C]">Giliran Aktif</span>
+          <span className="font-medium text-[#E5A93C]">{copy.activeTurnBadge}</span>
         )}
       </div>
     </div>
