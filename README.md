@@ -10,8 +10,9 @@
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
 [![chess.js](https://img.shields.io/badge/Engine-chess.js-8B5A2B?style=flat-square)](https://github.com/jhlywa/chess.js)
 [![i18n](https://img.shields.io/badge/Languages-EN%20%7C%20ID-E5A93C?style=flat-square)](#highlights)
+[![License: MIT](https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square)](LICENSE)
 
-[Features](#highlights) • [Cards & Rules](#card-reference-40-cards) • [Quick Start](#quick-start) • [Documentation](#documentation)
+[Features](#highlights) • [Cards & Rules](#card-reference-40-cards) • [Quick Start](#quick-start) • [Documentation](#documentation) • [Contributing](docs/CONTRIBUTING.md) • [License](#license)
 
 </div>
 
@@ -74,13 +75,15 @@ npx --yes tsx --test src/engine/gameEngine.test.ts  # Run engine unit tests
 | :--- | :--- |
 | [**Game Rules**](docs/GAME_RULES.md) | Complete ruleset, 40-card deck details, revival priorities, and check/checkmate edge cases |
 | [**Architecture**](docs/ARCHITECTURE.md) | Custom turn state machine, `chess.js` adapter, i18n event model, and testing hooks |
+| [**Contributing**](docs/CONTRIBUTING.md) | Local setup, code & translation guidelines, verification checklist, and PR workflow |
 
 ---
 
 ## Project Layout
 
 ```text
-├── docs/                   # Game rules & technical architecture docs
+├── docs/                   # Game rules, architecture & contributing guides
+├── LICENSE                 # MIT License
 └── src/
     ├── App.tsx             # Game shell, screen states, audio & modal wiring
     ├── components/         # Chessboard, card visuals, title screen, tutorial & HUD
@@ -89,3 +92,9 @@ npx --yes tsx --test src/engine/gameEngine.test.ts  # Run engine unit tests
     ├── types/              # TypeScript domain types & structured events
     └── utils/              # Web Audio procedural sound effects
 ```
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE).
